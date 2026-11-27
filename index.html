@@ -1348,7 +1348,7 @@ async function secAuth(section, password, errEl) {
   return true;
 }
 const APP_VERSION = '2026-10-26';
-window.__BUILD__ = '27-11 · 12:10'; try{ document.addEventListener('DOMContentLoaded',()=>{ const e=document.getElementById('brBuild'); if(e) e.textContent='نسخة '+window.__BUILD__; }); }catch(e){} // بيتسجل مع كل جرد عشان نعرف لو جهاز شغال على نسخة قديمة
+window.__BUILD__ = '27-11 · 12:20'; try{ document.addEventListener('DOMContentLoaded',()=>{ const e=document.getElementById('brBuild'); if(e) e.textContent='نسخة '+window.__BUILD__; }); }catch(e){} // بيتسجل مع كل جرد عشان نعرف لو جهاز شغال على نسخة قديمة
 let currentAdminPassword = ""; // كلمة سر شاشة الإعدادات نفسها (وتستخدم كافتراضي لباقي الشاشات لو لسه ملهاش باسورد خاص)
 let sectionPasswords = {};
 let operationUsers = []; // [{ username, password, branches: [] }]
@@ -4043,7 +4043,7 @@ async function loadReceiveFactoryOrderCard() {
     if (items.length) {
       let mk0 = null, unk0 = false;
       try { const v = await gsGetStrict(`inv_factory_order_receipt:${date}:${slugify(currentUser.branch)}`); mk0 = v ? JSON.parse(v) : null; } catch (e) { unk0 = true; }
-      if (!mk0 && !unk0) { RCV.blind = true; renderBlindReceipt(wrap, items); submitBtn.style.display = 'block'; loadMyFactoryShortageReports(); showReceiptMark(date); return; }
+      if (!mk0 && !unk0 && rcvBlindOn()) { RCV.blind = true; renderBlindReceipt(wrap, items); submitBtn.style.display = 'block'; loadMyFactoryShortageReports(); showReceiptMark(date); return; }
     }
     if (!items.length) {
       wrap.innerHTML = '<p class="empty">الطلبية دي مفيهاش أصناف.</p>';
@@ -4112,6 +4112,8 @@ function receiveSentQty(it) { return (it && it.sent != null) ? +it.sent : (+(it 
 // ===== الاستلام «على العمى»: الفرع مش شايف الكمية المبعوتة — لازم يعدّ ويوزن ويكتب بنفسه =====
 // السيستم بيقارن لوحده. الصنف اللي رقمه مختلف بيرجع يتعدّ تاني مرة (من غير ما نقول الرقم الصح)، والعدّة التانية هي اللي بتتبعت.
 let RCV = { blind: false, first: {}, recount: new Set(), date: '' };
+const RCV_BLIND_FROM = '2026-12-01'; // الاستلام على العمى بيبدأ من 1/12 — قبلها الشاشة القديمة
+function rcvBlindOn() { try { return todayStr() >= RCV_BLIND_FROM; } catch (e) { return false; } }
 function rcvIsKg(u) { return /كيلو|كجم|كغ|كج|kg|جرام|gram|لتر|liter|litre/i.test(String(u || '')); }
 // فرق الميزان الصغير مش فرق: الوزن ±1% (أقل حاجة 50 جرام)، العدد لازم يطابق
 function rcvTol(unit, sent) { return rcvIsKg(unit) ? Math.max(0.05, Math.abs(+sent || 0) * 0.01) : 0.004; }
@@ -4911,9 +4913,17 @@ function renderIncomingTransfersList() {
         <b style="font-size:14px;">من: ${d.fromBranch} — تاريخ التحويل: ${d.date}</b>
         <span class="status-pill ${statusClass}">${statusLabel}</span>
       </div>
-      <div class="table-scroll" style="margin-top:12px;"><table><thead><tr><th>الصنف</th><th>الوحدة</th>${status === 'pending' ? '' : '<th>الكمية المُرسلة</th>'}<th>السعر</th>`;
+      <div class="table-scroll" style="margin-top:12px;"><table><thead><tr><th>الصنف</th><th>الوحدة</th>${status === 'pending' && rcvBlindOn() ? '' : '<th>الكمية المُرسلة</th>'}<th>السعر</th>`;
 
-    if (status === 'pending') {
+    if (status === 'pending' && !rcvBlindOn()) {
+      html += `<th>وصل؟</th></tr></thead><tbody>`;
+      d.items.forEach((it, idx) => {
+        html += `<tr><td>${it.name}</td><td>${it.unit}</td><td class="num">${it.qty}</td><td class="num">${it.price}</td>
+          <td><input type="checkbox" class="receiveItemCheckbox_${slugKey}" data-idx="${idx}" checked></td></tr>`;
+      });
+      html += `</tbody></table></div>
+        <button class="primary" style="margin-top:12px;" onclick="confirmTransferReceipt('${safeKey}')">تأكيد الاستلام</button>`;
+    } else if (status === 'pending') {
       // استلام على العمى: الكمية المبعوتة مش ظاهرة — الفرع المستلم يعدّ ويكتب
       html += `<th>وصلك كام؟</th><th></th></tr></thead><tbody>`;
       d.items.forEach((it, idx) => {
@@ -4948,6 +4958,15 @@ async function confirmTransferReceipt(key) {
   if (!data || !currentUser) return;
 
   const sk = btoa(unescape(encodeURIComponent(key))).replace(/[^a-zA-Z0-9]/g, '');
+  const oldCbs = document.querySelectorAll('.receiveItemCheckbox_' + sk);
+  if (oldCbs.length) { // الطريقة القديمة (قبل 1/12)
+    const arrivedIdx = new Set(); oldCbs.forEach(cb => { if (cb.checked) arrivedIdx.add(parseInt(cb.dataset.idx, 10)); });
+    const names = data.items.filter((it, idx) => arrivedIdx.has(idx)).map(it => it.name);
+    const upd = { ...data, receiveStatus: names.length === data.items.length ? 'confirmed' : 'partial', receivedItemNames: names, receivedBy: currentUser.username, receivedAt: new Date().toISOString() };
+    try { const ok = await gsSet(key, JSON.stringify(upd)); if (ok) { lastIncomingTransfers[key] = upd; renderIncomingTransfersList(); } else alert('حصل خطأ أثناء الحفظ، حاول تاني.'); }
+    catch (e) { alert(e && e.message ? e.message : 'حصل خطأ أثناء الحفظ.'); }
+    return;
+  }
   const tt = document.getElementById('trToast_' + sk); const say = h => { if (tt) tt.innerHTML = h; };
   const cn = ((document.getElementById('trCounter_' + sk) || {}).value || '').trim();
   if (cn.length < 2) { say('<div class="toast err">اكتب اسم اللي عدّ الاستلام.</div>'); return; }
