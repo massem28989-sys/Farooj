@@ -1348,7 +1348,7 @@ async function secAuth(section, password, errEl) {
   return true;
 }
 const APP_VERSION = '2026-10-26';
-window.__BUILD__ = '21-11 · 03:40'; try{ document.addEventListener('DOMContentLoaded',()=>{ const e=document.getElementById('brBuild'); if(e) e.textContent='نسخة '+window.__BUILD__; }); }catch(e){} // بيتسجل مع كل جرد عشان نعرف لو جهاز شغال على نسخة قديمة
+window.__BUILD__ = '27-11 · 12:10'; try{ document.addEventListener('DOMContentLoaded',()=>{ const e=document.getElementById('brBuild'); if(e) e.textContent='نسخة '+window.__BUILD__; }); }catch(e){} // بيتسجل مع كل جرد عشان نعرف لو جهاز شغال على نسخة قديمة
 let currentAdminPassword = ""; // كلمة سر شاشة الإعدادات نفسها (وتستخدم كافتراضي لباقي الشاشات لو لسه ملهاش باسورد خاص)
 let sectionPasswords = {};
 let operationUsers = []; // [{ username, password, branches: [] }]
@@ -4039,6 +4039,12 @@ async function loadReceiveFactoryOrderCard() {
     const data = JSON.parse(res.value);
     currentReceiveOrderData = data;
     const items = data.items || [];
+    RCV = { blind: false, first: {}, recount: new Set(), date };
+    if (items.length) {
+      let mk0 = null, unk0 = false;
+      try { const v = await gsGetStrict(`inv_factory_order_receipt:${date}:${slugify(currentUser.branch)}`); mk0 = v ? JSON.parse(v) : null; } catch (e) { unk0 = true; }
+      if (!mk0 && !unk0) { RCV.blind = true; renderBlindReceipt(wrap, items); submitBtn.style.display = 'block'; loadMyFactoryShortageReports(); showReceiptMark(date); return; }
+    }
     if (!items.length) {
       wrap.innerHTML = '<p class="empty">الطلبية دي مفيهاش أصناف.</p>';
       submitBtn.style.display = 'none';
@@ -4103,6 +4109,45 @@ async function loadReceiveFactoryOrderCard() {
 // الكمية المرسلة فعلًا: لو المصنع سجّل كمية الصرف نعتمدها، غير كده الكمية المطلوبة
 function receiveSentQty(it) { return (it && it.sent != null) ? +it.sent : (+(it && it.qty) || 0); }
 
+// ===== الاستلام «على العمى»: الفرع مش شايف الكمية المبعوتة — لازم يعدّ ويوزن ويكتب بنفسه =====
+// السيستم بيقارن لوحده. الصنف اللي رقمه مختلف بيرجع يتعدّ تاني مرة (من غير ما نقول الرقم الصح)، والعدّة التانية هي اللي بتتبعت.
+let RCV = { blind: false, first: {}, recount: new Set(), date: '' };
+function rcvIsKg(u) { return /كيلو|كجم|كغ|كج|kg|جرام|gram|لتر|liter|litre/i.test(String(u || '')); }
+// فرق الميزان الصغير مش فرق: الوزن ±1% (أقل حاجة 50 جرام)، العدد لازم يطابق
+function rcvTol(unit, sent) { return rcvIsKg(unit) ? Math.max(0.05, Math.abs(+sent || 0) * 0.01) : 0.004; }
+function rcvEsc(t) { return String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function rcvCounterName() { try { return localStorage.getItem('rcv_counter_' + slugify(currentUser.branch)) || ''; } catch (e) { return ''; } }
+function renderBlindReceipt(wrap, items) {
+  let html = `<div style="background:#FFF8E6;border:1px solid #E8C979;color:#5C4300;border-radius:10px;padding:10px 12px;margin:0 0 10px;font-size:14px;line-height:1.75">
+    📦 <b>عُدّ ووزّن كل صنف وصلك واكتب الرقم بنفسك.</b> الكمية اللي المصنع بعتها مش ظاهرة — السيستم هيقارن لوحده.<br>
+    • الصنف اللي ما وصلش اكتب <b>0</b>. • الوزن يتكتب من الميزان (فرق بسيط في الوزن مش بيتحسب).<br>
+    • لو الرقم مختلف، السيستم هيطلب منك تعدّ الصنف ده تاني قبل ما يبعت.</div>
+    <div style="margin:0 0 10px"><label style="font-size:13px">اسم اللي عدّ ووزن الاستلام <span style="color:#A32D2D">*</span></label>
+    <input type="text" id="rcvCounter" value="${rcvEsc(rcvCounterName())}" placeholder="الاسم" autocomplete="off" style="max-width:260px"></div>`;
+  html += '<div class="table-scroll"><table><thead><tr><th>الصنف</th><th>الوحدة</th><th>وصلك كام؟</th><th></th></tr></thead><tbody>';
+  items.forEach((it, i) => {
+    html += `<tr id="rcvRow${i}"><td>${rcvEsc(it.name)}</td><td>${rcvEsc(it.unit || '')}</td>
+      <td><input type="number" step="any" min="0" inputmode="decimal" value="" placeholder="اكتب" id="receiveQty${i}" style="width:90px;" oninput="rcvBlindInput(${i})"></td>
+      <td id="receiveStatus${i}" class="num" style="font-size:12.5px"></td></tr>`;
+  });
+  html += '</tbody></table></div><div id="rcvProgress" class="muted" style="margin-top:6px;font-size:13px"></div>';
+  wrap.innerHTML = html; rcvProgress();
+}
+function rcvBlindInput(i) {
+  const el = document.getElementById('receiveQty' + i), st = document.getElementById('receiveStatus' + i), row = document.getElementById('rcvRow' + i);
+  if (!el || !st) return;
+  const v = el.value.trim();
+  if (RCV.recount.has(i)) { st.innerHTML = v === '' ? '<span style="color:#A32D2D;font-weight:700">↻ عُدّه تاني</span>' : '<span style="color:#1F5FA8">✓ العدّة التانية</span>'; }
+  else st.innerHTML = v === '' ? '' : (isNaN(+v) || +v < 0 ? '<span style="color:#A32D2D">رقم غلط</span>' : '<span style="color:#2E7D32">✓</span>');
+  if (row) row.style.background = RCV.recount.has(i) && v === '' ? '#FDECEC' : '';
+  rcvProgress();
+}
+function rcvProgress() {
+  const items = (currentReceiveOrderData && currentReceiveOrderData.items) || []; const el = document.getElementById('rcvProgress'); if (!el) return;
+  const n = items.filter((it, i) => { const x = document.getElementById('receiveQty' + i); return x && x.value.trim() !== ''; }).length;
+  el.innerHTML = `اتكتب <b>${n}</b> من <b>${items.length}</b> صنف`;
+}
+
 // تحديث أسعار الكتالوج من فاتورة المصنع (سعر الفرع = سعر تكلفة المصنع)
 async function applyFactoryPricesToCatalog(items) {
   const norm = u => String(u || '').trim().toLowerCase().replace(/[ًٌٍَُِّْـ]/g, '').replace(/ة/g, 'ه').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي')
@@ -4143,7 +4188,9 @@ function updateReceiveStatus(i, sentQty) {
 
 // علامة «الفرع شيّك واستلم» — بتتسجل مع كل تقرير استلام (كامل أو فيه فروق) عشان المصنع يعرف مين أكّد ومين لسه
 async function saveReceiptMark(date, result, nShort, nSurplus) {
-  const mark = { branch: currentUser.branch, date, by: currentUser.username, at: new Date().toISOString(), result, nShort: nShort || 0, nSurplus: nSurplus || 0 };
+  const cn = RCV.blind ? ((document.getElementById('rcvCounter') || {}).value || '').trim() : '';
+  const rc = RCV.blind ? Object.keys(RCV.first).map(i => { const it = ((currentReceiveOrderData || {}).items || [])[+i] || {}; const x = document.getElementById('receiveQty' + i); return { name: it.name, c1: RCV.first[i], c2: x ? +x.value : null }; }) : [];
+  const mark = { branch: currentUser.branch, date, by: cn ? `${cn} (${currentUser.username})` : currentUser.username, counter: cn || undefined, blind: RCV.blind || undefined, recount: rc.length ? rc : undefined, at: new Date().toISOString(), result, nShort: nShort || 0, nSurplus: nSurplus || 0 };
   let ok = false;
   try { ok = !!(await gsSet(`inv_factory_order_receipt:${date}:${slugify(currentUser.branch)}`, JSON.stringify(mark))); } catch (e) { ok = false; }
   if (ok) { try { checkPendingReceipts(true); } catch (e) {} }
@@ -4251,17 +4298,40 @@ async function submitFactoryReceiptCheck() {
   if (prevMark) { toast.innerHTML = '<div class="toast err">🔒 تقرير الاستلام لليوم ده اتبعت قبل كده — بيتبعت مرة واحدة بس، ومينفعش تبلّغ بفروق بعده.</div>'; loadReceiveFactoryOrderCard(); return; }
 
   const items = orderData.items || [];
+  let counter = '';
+  if (RCV.blind) {
+    const ce = document.getElementById('rcvCounter'); counter = ce ? ce.value.trim() : '';
+    if (counter.length < 2) { toast.innerHTML = '<div class="toast err">اكتب اسم اللي عدّ ووزن الاستلام الأول.</div>'; if (ce) ce.focus(); return; }
+    try { localStorage.setItem('rcv_counter_' + slugify(currentUser.branch), counter); } catch (e) {}
+    const empty = [], bad = [];
+    items.forEach((it, i) => { const x = document.getElementById('receiveQty' + i); const v = x ? x.value.trim() : ''; if (v === '') empty.push(i); else if (isNaN(+v) || +v < 0) bad.push(i); });
+    if (empty.length || bad.length) {
+      [...empty, ...bad].forEach(i => { const r = document.getElementById('rcvRow' + i); if (r) r.style.background = '#FDECEC'; });
+      const first = document.getElementById('receiveQty' + (empty[0] != null ? empty[0] : bad[0])); if (first) first.focus();
+      toast.innerHTML = `<div class="toast err">${empty.length ? `فاضل <b>${empty.length}</b> صنف ما اتكتبش رقمه (اللي ما وصلش اكتب 0).` : ''}${bad.length ? ` فيه ${bad.length} رقم غلط.` : ''}</div>`; return; }
+    // أول مرة: الأصناف اللي رقمها مختلف ترجع تتعدّ تاني (من غير ما نقول الرقم الصح)
+    const off = []; items.forEach((it, i) => { if (RCV.recount.has(i) || RCV.first[i] != null) return; const v = +document.getElementById('receiveQty' + i).value; const s0 = receiveSentQty(it); if (Math.abs(v - s0) > rcvTol(it.unit, s0)) off.push(i); });
+    if (off.length) {
+      off.forEach(i => { const x = document.getElementById('receiveQty' + i); RCV.first[i] = +x.value; RCV.recount.add(i); x.value = ''; rcvBlindInput(i); });
+      const f = document.getElementById('receiveQty' + off[0]); if (f) { f.focus(); f.scrollIntoView({ block: 'center' }); }
+      toast.innerHTML = `<div class="toast err" style="line-height:1.7">↻ <b>${off.length} صنف</b> رقمهم مش مطابق للي المصنع بعته:<br>${off.map(i => '• ' + rcvEsc(items[i].name)).join('<br>')}<br>عُدّهم/وزّنهم تاني بالراحة واكتب الرقم من جديد، وبعدين دوس الإرسال.</div>`;
+      return;
+    }
+  }
   const diffs = [];
   items.forEach((it, i) => {
     const input = document.getElementById(`receiveQty${i}`);
     const sentQ = receiveSentQty(it);
-    const received = input ? parseFloat(input.value) : sentQ;
+    let received = input ? parseFloat(input.value) : sentQ;
     if (isNaN(received)) return;
+    if (RCV.blind && Math.abs(received - sentQ) <= rcvTol(it.unit, sentQ)) received = sentQ; // فرق ميزان بسيط
     const diff = Math.round((received - sentQ) * 100) / 100;
     const priceInfo = it.price != null ? { price: +it.price } : {};
     if (diff < -0.004) {
+      if (RCV.first[i] != null) priceInfo.firstCount = RCV.first[i];
       diffs.push({ type: 'shortage', name: it.name, unit: it.unit, sentQty: sentQ, receivedQty: received, missingQty: Math.abs(diff), ...priceInfo, ...(it.price != null ? { missingValue: Math.round(Math.abs(diff) * it.price * 100) / 100 } : {}) });
     } else if (diff > 0.004) {
+      if (RCV.first[i] != null) priceInfo.firstCount = RCV.first[i];
       diffs.push({ type: 'surplus', name: it.name, unit: it.unit, sentQty: sentQ, receivedQty: received, extraQty: diff, ...priceInfo });
     }
   });
@@ -4269,7 +4339,7 @@ async function submitFactoryReceiptCheck() {
   // 🛑 حماية من «جرد اتكتب في شاشة الاستلام»: لو أسطر كتير اتغيرت أو فيه أرقام بعيدة جدًا عن المبعوت — نوقّفه ونسأله
   { const changed = diffs.length, total = items.length || 1;
     const wild = diffs.filter(x => { const s0 = +x.sentQty || 0, r0 = +x.receivedQty || 0; return (r0 > s0 * 2 + 1) || (s0 > 0 && r0 < s0 * 0.4 && s0 - r0 >= 1); });
-    if (changed >= 5 && changed / total >= 0.35 || wild.length >= 3) {
+    if (!RCV.blind && (changed >= 5 && changed / total >= 0.35 || wild.length >= 3)) {
       const esc3 = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
       const list = (wild.length ? wild : diffs).slice(0, 6).map(x => `<li><b>${esc3(x.name)}</b>: اتبعتلك <b>${x.sentQty}</b> وانت كاتب <b style="color:#A32D2D">${x.receivedQty}</b></li>`).join('');
       const really = await brChoice('🛑 الأرقام دي شكلها جرد مش استلام',
@@ -4304,7 +4374,7 @@ async function submitFactoryReceiptCheck() {
 
   btn.disabled = true; btn.textContent = 'جاري الإرسال...';
   const id = Date.now();
-  const report = { id, branch: currentUser.branch, date, items: diffs, reportedBy: currentUser.username, status: 'pending', createdAt: new Date().toISOString() };
+  const report = { id, branch: currentUser.branch, date, items: diffs, reportedBy: counter ? `${counter} (${currentUser.username})` : currentUser.username, blind: RCV.blind || undefined, status: 'pending', createdAt: new Date().toISOString() };
   // منع التكرار: نفس الفروق لنفس اليوم اتبعتت قبل كده؟ ما نبعتهاش تاني
   const sig = diffs.map(x => x.name + ':' + (x.missingQty || x.extraQty)).sort().join('|');
   try {
@@ -4841,22 +4911,29 @@ function renderIncomingTransfersList() {
         <b style="font-size:14px;">من: ${d.fromBranch} — تاريخ التحويل: ${d.date}</b>
         <span class="status-pill ${statusClass}">${statusLabel}</span>
       </div>
-      <div class="table-scroll" style="margin-top:12px;"><table><thead><tr><th>الصنف</th><th>الوحدة</th><th>الكمية المُرسلة</th><th>السعر</th>`;
+      <div class="table-scroll" style="margin-top:12px;"><table><thead><tr><th>الصنف</th><th>الوحدة</th>${status === 'pending' ? '' : '<th>الكمية المُرسلة</th>'}<th>السعر</th>`;
 
     if (status === 'pending') {
-      html += `<th>وصل؟</th></tr></thead><tbody>`;
+      // استلام على العمى: الكمية المبعوتة مش ظاهرة — الفرع المستلم يعدّ ويكتب
+      html += `<th>وصلك كام؟</th><th></th></tr></thead><tbody>`;
       d.items.forEach((it, idx) => {
-        html += `<tr><td>${it.name}</td><td>${it.unit}</td><td class="num">${it.qty}</td><td class="num">${it.price}</td>
-          <td><input type="checkbox" class="receiveItemCheckbox_${slugKey}" data-idx="${idx}" checked></td></tr>`;
+        html += `<tr id="trRow_${slugKey}_${idx}"><td>${it.name}</td><td>${it.unit}</td><td class="num">${it.price}</td>
+          <td><input type="number" step="any" min="0" inputmode="decimal" placeholder="اكتب" class="receiveItemQty_${slugKey}" data-idx="${idx}" style="width:85px" oninput="this.closest('tr').style.background=''"></td><td class="muted" id="trSt_${slugKey}_${idx}" style="font-size:12px"></td></tr>`;
       });
       html += `</tbody></table></div>
+        <div class="muted" style="margin-top:8px;font-size:13px">📦 عُدّ ووزّن كل صنف واكتب اللي وصلك فعلًا (اللي ما وصلش اكتب 0). الكمية المبعوتة مش ظاهرة — السيستم بيقارن لوحده.</div>
+        <div style="margin-top:8px"><input type="text" id="trCounter_${slugKey}" value="${rcvEsc(rcvCounterName())}" placeholder="اسم اللي عدّ الاستلام *" style="max-width:240px"></div>
+        <div id="trToast_${slugKey}"></div>
         <button class="primary" style="margin-top:12px;" onclick="confirmTransferReceipt('${safeKey}')">تأكيد الاستلام</button>`;
     } else {
-      html += `<th>الحالة</th></tr></thead><tbody>`;
+      html += `<th>استلم</th><th>الحالة</th></tr></thead><tbody>`;
       d.items.forEach(it => {
         const arrived = (d.receivedItemNames || []).includes(it.name);
+        const rq = d.receivedQtys && d.receivedQtys[it.name] != null ? +d.receivedQtys[it.name] : null;
+        const ok = rq == null ? arrived : Math.abs(rq - (+it.qty || 0)) <= rcvTol(it.unit, it.qty);
         html += `<tr><td>${it.name}</td><td>${it.unit}</td><td class="num">${it.qty}</td><td class="num">${it.price}</td>
-          <td><span class="status-pill ${arrived ? 'status-yes' : 'status-no'}">${arrived ? 'وصل' : 'لم يصل'}</span></td></tr>`;
+          <td class="num">${rq == null ? '—' : rq}</td>
+          <td><span class="status-pill ${ok ? 'status-yes' : 'status-no'}">${rq == null ? (arrived ? 'وصل' : 'لم يصل') : ok ? 'مطابق' : (rq < +it.qty ? 'ناقص ' + Math.round((+it.qty - rq) * 100) / 100 : 'زيادة ' + Math.round((rq - +it.qty) * 100) / 100)}</span></td></tr>`;
       });
       html += `</tbody></table></div>
         <p class="muted" style="margin-top:8px;">تم التأكيد بواسطة "${d.receivedBy || '-'}" بتاريخ ${d.receivedAt ? new Date(d.receivedAt).toLocaleString('ar-EG') : '-'}</p>`;
@@ -4870,18 +4947,31 @@ async function confirmTransferReceipt(key) {
   const data = lastIncomingTransfers[key];
   if (!data || !currentUser) return;
 
-  const checkboxes = document.querySelectorAll(`.receiveItemCheckbox_${btoa(unescape(encodeURIComponent(key))).replace(/[^a-zA-Z0-9]/g, '')}`);
-  const arrivedIdx = new Set();
-  checkboxes.forEach(cb => { if (cb.checked) arrivedIdx.add(parseInt(cb.dataset.idx, 10)); });
-
-  const receivedItemNames = data.items.filter((it, idx) => arrivedIdx.has(idx)).map(it => it.name);
-  const allArrived = receivedItemNames.length === data.items.length;
+  const sk = btoa(unescape(encodeURIComponent(key))).replace(/[^a-zA-Z0-9]/g, '');
+  const tt = document.getElementById('trToast_' + sk); const say = h => { if (tt) tt.innerHTML = h; };
+  const cn = ((document.getElementById('trCounter_' + sk) || {}).value || '').trim();
+  if (cn.length < 2) { say('<div class="toast err">اكتب اسم اللي عدّ الاستلام.</div>'); return; }
+  try { localStorage.setItem('rcv_counter_' + slugify(currentUser.branch), cn); } catch (e) {}
+  const inputs = [...document.querySelectorAll('.receiveItemQty_' + sk)];
+  const empty = inputs.filter(x => x.value.trim() === '' || isNaN(+x.value) || +x.value < 0);
+  if (empty.length) { empty.forEach(x => x.closest('tr').style.background = '#FDECEC'); empty[0].focus(); say(`<div class="toast err">فاضل ${empty.length} صنف ما اتكتبش رقمه (اللي ما وصلش اكتب 0).</div>`); return; }
+  if (!window.__trFirst) window.__trFirst = {}; const F = window.__trFirst[key] || (window.__trFirst[key] = {});
+  const off = inputs.filter(x => { const i = +x.dataset.idx, it = data.items[i]; return F[i] == null && Math.abs(+x.value - (+it.qty || 0)) > rcvTol(it.unit, it.qty); });
+  if (off.length) {
+    off.forEach(x => { const i = +x.dataset.idx; F[i] = +x.value; x.value = ''; x.closest('tr').style.background = '#FDECEC'; const st = document.getElementById(`trSt_${sk}_${i}`); if (st) st.innerHTML = '<b style="color:#A32D2D">↻ عُدّه تاني</b>'; });
+    off[0].focus(); say(`<div class="toast err">↻ ${off.length} صنف رقمهم مش مطابق للي الفرع التاني بعته — عُدّهم تاني واكتب الرقم من جديد.</div>`); return;
+  }
+  const receivedQtys = {}; const recount = [];
+  inputs.forEach(x => { const i = +x.dataset.idx, it = data.items[i]; let v = +x.value; if (Math.abs(v - (+it.qty || 0)) <= rcvTol(it.unit, it.qty)) v = +it.qty; receivedQtys[it.name] = v; if (F[i] != null) recount.push({ name: it.name, c1: F[i], c2: +x.value }); });
+  const receivedItemNames = data.items.filter(it => receivedQtys[it.name] > 0).map(it => it.name);
+  const allArrived = data.items.every(it => Math.abs(receivedQtys[it.name] - (+it.qty || 0)) < 0.005);
+  if (!allArrived && !confirm(`فيه فرق في:\n${data.items.filter(it => Math.abs(receivedQtys[it.name] - (+it.qty || 0)) >= 0.005).map(it => `• ${it.name}: استلمت ${receivedQtys[it.name]} من ${it.qty}`).join('\n')}\n\nالتأكيد بيتبعت مرة واحدة. تبعت؟`)) return;
 
   const updated = {
     ...data,
     receiveStatus: allArrived ? 'confirmed' : 'partial',
-    receivedItemNames,
-    receivedBy: currentUser.username,
+    receivedItemNames, receivedQtys, ...(recount.length ? { recount } : {}),
+    receivedBy: `${cn} (${currentUser.username})`,
     receivedAt: new Date().toISOString()
   };
 
@@ -5757,8 +5847,10 @@ function renderTransferDetailView() {
     let html = `<p class="muted">تاريخ: ${data.date} — وقت الإرسال: ${new Date(data.submittedAt).toLocaleString('ar-EG')}</p>`;
     html += `<p class="muted">حالة الاستلام: <b>${statusLabel}</b>${data.receivedBy ? ` — بواسطة ${data.receivedBy} بتاريخ ${new Date(data.receivedAt).toLocaleString('ar-EG')}` : ''}</p>`;
     if (status === 'partial') {
-      const rejected = data.items.filter(it => !(data.receivedItemNames || []).includes(it.name)).map(it => it.name);
-      html += `<p class="muted" style="color:#A32D2D;">أصناف لم تصل: ${rejected.join('، ')}</p>`;
+      if (data.receivedQtys) { const df = data.items.filter(it => Math.abs((+data.receivedQtys[it.name] || 0) - (+it.qty || 0)) >= 0.005);
+        html += `<p class="muted" style="color:#A32D2D;">فروق الاستلام: ${df.map(it => `${it.name} (اتبعت ${it.qty} — استلم ${+data.receivedQtys[it.name] || 0})`).join('، ')}</p>`; }
+      else { const rejected = data.items.filter(it => !(data.receivedItemNames || []).includes(it.name)).map(it => it.name);
+      html += `<p class="muted" style="color:#A32D2D;">أصناف لم تصل: ${rejected.join('، ')}</p>`; }
     }
     html += buildGroupedItemsTableHtml(data.items);
     html += `<table style="margin-top:6px;"><tbody><tr style="font-weight:700; background:#FFF6EE;"><td style="width:40%;">الإجمالي الكلي</td><td colspan="3"></td><td class="num">${data.totalValue}</td></tr></tbody></table>`;
