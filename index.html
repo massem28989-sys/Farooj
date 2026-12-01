@@ -1358,7 +1358,7 @@ async function secAuth(section, password, errEl) {
   return true;
 }
 const APP_VERSION = '2026-10-26';
-window.__BUILD__ = '01-12 · 17:10'; try{ document.addEventListener('DOMContentLoaded',()=>{ const e=document.getElementById('brBuild'); if(e) e.textContent='نسخة '+window.__BUILD__; }); }catch(e){} // بيتسجل مع كل جرد عشان نعرف لو جهاز شغال على نسخة قديمة
+window.__BUILD__ = '01-12 · 17:15'; try{ document.addEventListener('DOMContentLoaded',()=>{ const e=document.getElementById('brBuild'); if(e) e.textContent='نسخة '+window.__BUILD__; }); }catch(e){} // بيتسجل مع كل جرد عشان نعرف لو جهاز شغال على نسخة قديمة
 let currentAdminPassword = ""; // كلمة سر شاشة الإعدادات نفسها (وتستخدم كافتراضي لباقي الشاشات لو لسه ملهاش باسورد خاص)
 let sectionPasswords = {};
 let operationUsers = []; // [{ username, password, branches: [] }]
@@ -4126,13 +4126,13 @@ const RCV_BLIND_FROM = '2026-12-01'; // الاستلام على العمى بي�
 function rcvBlindOn() { try { return todayStr() >= RCV_BLIND_FROM; } catch (e) { return false; } }
 function rcvIsKg(u) { return /كيلو|كجم|كغ|كج|kg|جرام|gram|لتر|liter|litre/i.test(String(u || '')); }
 // فرق الميزان الصغير مش فرق: الوزن ±1% (أقل حاجة 50 جرام)، العدد لازم يطابق
-function rcvTol(unit, sent) { return rcvIsKg(unit) ? Math.max(0.05, Math.abs(+sent || 0) * 0.01) : 0.004; }
+function rcvTol(unit, sent) { return rcvIsKg(unit) ? Math.max(0.1, Math.abs(+sent || 0) * 0.02) + 1e-6 : 0.004; } // وزن الأكياس: ±2% وأقل حاجة 100 جرام
 function rcvEsc(t) { return String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 function rcvCounterName() { try { return localStorage.getItem('rcv_counter_' + slugify(currentUser.branch)) || ''; } catch (e) { return ''; } }
 function renderBlindReceipt(wrap, items) {
   let html = `<div style="background:#FFF8E6;border:1px solid #E8C979;color:#5C4300;border-radius:10px;padding:10px 12px;margin:0 0 10px;font-size:14px;line-height:1.75">
     📦 <b>عُدّ ووزّن كل صنف وصلك واكتب الرقم بنفسك.</b> الكمية اللي المصنع بعتها مش ظاهرة — السيستم هيقارن لوحده.<br>
-    • الصنف اللي ما وصلش اكتب <b>0</b>. • الوزن يتكتب من الميزان (فرق بسيط في الوزن مش بيتحسب).<br>
+    • الصنف اللي ما وصلش اكتب <b>0</b>. • الوزن يتكتب من الميزان (فرق الميزان والأكياس لحد 100 جرام (أو 2%) مش بيتحسب).<br>
     • لو الرقم مختلف، السيستم هيطلب منك تعدّ الصنف ده تاني قبل ما يبعت.</div>
     <div style="margin:0 0 10px"><label style="font-size:13px">اسم اللي عدّ ووزن الاستلام <span style="color:#A32D2D">*</span></label>
     <input type="text" id="rcvCounter" value="${rcvEsc(rcvCounterName())}" placeholder="الاسم" autocomplete="off" style="max-width:260px"></div>`;
