@@ -1009,6 +1009,16 @@
         <div id="manageChipsWrap" class="chips-row"></div>
         <div id="manageSubChipsWrap" class="chips-row"></div>
         <input type="text" id="manageSearchInput" placeholder="ابحث عن صنف بالاسم أو الكود..." oninput="renderCatalogList()" style="margin-bottom:12px;">
+        <details id="ucBox" style="margin:0 0 12px;border:1px solid #F0D9C8;border-radius:10px;padding:8px 12px;background:#FFFBF6"><summary style="cursor:pointer;font-weight:700">🔁 تحويل وحدة صنف (مثلًا كيلو ← حبة)</summary>
+          <div style="margin-top:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end">
+            <div><label style="font-size:12.5px">الصنف</label><select id="ucItem" style="min-width:240px" onfocus="ucFill()"></select></div>
+            <div><label style="font-size:12.5px">الوحدة الجديدة</label><input id="ucUnit" value="حبة" style="width:90px"></div>
+            <div><label style="font-size:12.5px">1 (الجديدة) = كام (القديمة)؟</label><input id="ucF" type="number" step="any" value="1.1" style="width:90px"></div>
+            <button class="primary" onclick="ucRun()">حوّل</button>
+          </div>
+          <div class="muted" style="font-size:12.5px;margin-top:6px;line-height:1.7">بيغيّر: وحدة وسعر الصنف في الكتالوج، وآخر جرد لكل فرع (الكمية ÷ المعامل)، وطلبيات المصنع اللي لسه ما اتستلمتش (من امبارح ولقدام). القيمة بالفلوس ما بتتغيرش.</div>
+          <div id="ucMsg" style="margin-top:6px;font-size:13px"></div>
+        </details>
         <div id="catalogListWrap"><p class="empty">جاري التحميل...</p></div>
       </div>
     </div>
@@ -1348,7 +1358,7 @@ async function secAuth(section, password, errEl) {
   return true;
 }
 const APP_VERSION = '2026-10-26';
-window.__BUILD__ = '27-11 · 12:20'; try{ document.addEventListener('DOMContentLoaded',()=>{ const e=document.getElementById('brBuild'); if(e) e.textContent='نسخة '+window.__BUILD__; }); }catch(e){} // بيتسجل مع كل جرد عشان نعرف لو جهاز شغال على نسخة قديمة
+window.__BUILD__ = '01-12 · 13:20'; try{ document.addEventListener('DOMContentLoaded',()=>{ const e=document.getElementById('brBuild'); if(e) e.textContent='نسخة '+window.__BUILD__; }); }catch(e){} // بيتسجل مع كل جرد عشان نعرف لو جهاز شغال على نسخة قديمة
 let currentAdminPassword = ""; // كلمة سر شاشة الإعدادات نفسها (وتستخدم كافتراضي لباقي الشاشات لو لسه ملهاش باسورد خاص)
 let sectionPasswords = {};
 let operationUsers = []; // [{ username, password, branches: [] }]
@@ -6751,6 +6761,42 @@ async function unlockManage() {
   }
 }
 
+
+// ===== 🔁 تحويل وحدة صنف في الفروع (مثلًا فروج بالعظم/مخلي: كيلو ← حبة) =====
+function ucFill() { const sel = document.getElementById('ucItem'); if (!sel || sel.options.length) return;
+  sel.innerHTML = '<option value="">— اختار —</option>' + inventoryItems.slice().sort((a, b) => a.name.localeCompare(b.name, 'ar')).map(it => `<option value="${String(it.name).replace(/"/g, '&quot;')}">${it.name} (${it.unit})</option>`).join(''); }
+async function ucRun() {
+  const name = (document.getElementById('ucItem') || {}).value, unit = (document.getElementById('ucUnit').value || '').trim(), f = +document.getElementById('ucF').value, msg = document.getElementById('ucMsg');
+  const it = inventoryItems.find(x => x.name === name); if (!it || !unit || !(f > 0)) { msg.innerHTML = '<span style="color:#A32D2D">اختار الصنف واكتب الوحدة والمعامل.</span>'; return; }
+  if (it.unit === unit) { msg.innerHTML = '<span style="color:#A32D2D">الصنف بالفعل بالـ' + unit + '.</span>'; return; }
+  const oldU = it.unit, np = Math.round((+it.price || 0) * f * 10000) / 10000;
+  if (!confirm(`تحويل «${name}» من ${oldU} لـ ${unit}؟\n1 ${unit} = ${f} ${oldU}\nالسعر: ${it.price} ← ${np}\nوآخر جرد لكل فرع + طلبيات المصنع اللي لسه ما اتستلمتش هيتحوّلوا.`)) return;
+  msg.textContent = 'جاري التحويل…';
+  const conv = (l) => { l.qty = Math.round((+l.qty || 0) / f * 1000) / 1000; if (l.sent != null) l.sent = Math.round(+l.sent / f * 1000) / 1000; if (l.price != null) l.price = Math.round((+l.price || 0) * f * 10000) / 10000; l.unit = unit; l.unitWas = oldU; };
+  let nCounts = 0, nOrders = 0;
+  try {
+    // 1) آخر جرد لكل فرع (قبل النهارده)
+    const T = todayStr(); const d0 = new Date(T); const dates = []; for (let i = 1; i <= 45; i++) { const d = new Date(d0); d.setDate(d.getDate() - i); dates.push(d.toISOString().slice(0, 10)); }
+    const keys = await gsListDates('inv_count', dates); const lastBy = {};
+    keys.forEach(k => { const [, dt, br] = String(k).split(':'); if (!lastBy[br] || dt > lastBy[br].dt) lastBy[br] = { dt, k }; });
+    for (const { k } of Object.values(lastBy)) { const r = await gsGet(k); if (!r || !r.value) continue; const data = JSON.parse(r.value); let ch = false;
+      (data.items || []).forEach(l => { if (l.name === name && l.unit !== unit) { conv(l); ch = true; } });
+      if (ch) { data.totalValue = Math.round((data.items || []).reduce((t, l) => t + (+l.qty || 0) * (+l.price || 0), 0) * 100) / 100; if (await gsSet(k, JSON.stringify(data))) nCounts++; } }
+    // 2) طلبيات المصنع من امبارح ولقدام اللي لسه ما اتأكدش استلامها
+    const od = []; for (let i = -1; i <= 2; i++) { const d = new Date(d0); d.setDate(d.getDate() + i); od.push(d.toISOString().slice(0, 10)); }
+    const ok = await gsListDates('inv_factory_order', od);
+    for (const k of ok) { const [, dt, br] = String(k).split(':'); if (!br) continue;
+      try { const mk = await gsGet(`inv_factory_order_receipt:${dt}:${br}`); if (mk && mk.value) continue; } catch (e) {}
+      const r = await gsGet(k); if (!r || !r.value) continue; const data = JSON.parse(r.value); let ch = false;
+      (data.items || []).forEach(l => { if (l.name === name && l.unit !== unit) { conv(l); ch = true; } });
+      if (ch && await gsSet(k, JSON.stringify(data))) nOrders++; }
+    // 3) الكتالوج
+    it.unit = unit; it.price = np; if (!(await saveInventoryCatalog())) throw new Error('ما اتحفظش الكتالوج');
+    try { logActivity('تحويل وحدة', `${name}: ${oldU} → ${unit} (1 ${unit} = ${f} ${oldU})`); } catch (e) {}
+    msg.innerHTML = `<span style="color:#3B6D11">✓ «${name}» بقى بالـ${unit} بسعر ${np} — اتحوّل ${nCounts} جرد و${nOrders} طلبية مصنع.</span>`;
+    try { renderCatalogList(); } catch (e) {}
+  } catch (e) { msg.innerHTML = `<span style="color:#A32D2D">حصل خطأ: ${e && e.message ? e.message : ''} — جرّب تاني (اللي اتحوّل مش هيتحوّل مرتين).</span>`; }
+}
 async function saveInventoryCatalog() {
   try {
     const result = await gsSet('inv_catalog:items', JSON.stringify(inventoryItems));
