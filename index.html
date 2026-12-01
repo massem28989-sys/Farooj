@@ -1358,7 +1358,7 @@ async function secAuth(section, password, errEl) {
   return true;
 }
 const APP_VERSION = '2026-10-26';
-window.__BUILD__ = '01-12 · 15:05'; try{ document.addEventListener('DOMContentLoaded',()=>{ const e=document.getElementById('brBuild'); if(e) e.textContent='نسخة '+window.__BUILD__; }); }catch(e){} // بيتسجل مع كل جرد عشان نعرف لو جهاز شغال على نسخة قديمة
+window.__BUILD__ = '01-12 · 15:10'; try{ document.addEventListener('DOMContentLoaded',()=>{ const e=document.getElementById('brBuild'); if(e) e.textContent='نسخة '+window.__BUILD__; }); }catch(e){} // بيتسجل مع كل جرد عشان نعرف لو جهاز شغال على نسخة قديمة
 let currentAdminPassword = ""; // كلمة سر شاشة الإعدادات نفسها (وتستخدم كافتراضي لباقي الشاشات لو لسه ملهاش باسورد خاص)
 let sectionPasswords = {};
 let operationUsers = []; // [{ username, password, branches: [] }]
@@ -6776,7 +6776,7 @@ async function ucRun() {
   let nCounts = 0, nOrders = 0;
   try {
     // 1) آخر جرد لكل فرع (قبل النهارده)
-    const T = todayStr(); const d0 = new Date(T); const dates = []; for (let i = 1; i <= 45; i++) { const d = new Date(d0); d.setDate(d.getDate() - i); dates.push(d.toISOString().slice(0, 10)); }
+    const T = todayStr(); const d0 = new Date(T); const dates = []; for (let i = 1; i <= 7; i++) { const d = new Date(d0); d.setDate(d.getDate() - i); dates.push(d.toISOString().slice(0, 10)); }
     const listDays = async (base, ds) => { const out = []; for (let i = 0; i < ds.length; i += 5) { const part = await Promise.all(ds.slice(i, i + 5).map(d => gsList(`${base}:${d}:`).then(r => r.keys || []).catch(() => []))); part.forEach(k => out.push(...k)); } return out; };
     const keys = await listDays('inv_count', dates); const lastBy = {};
     keys.forEach(k => { const [, dt, br] = String(k).split(':'); if (!lastBy[br] || dt > lastBy[br].dt) lastBy[br] = { dt, k }; });
