@@ -1358,7 +1358,7 @@ async function secAuth(section, password, errEl) {
   return true;
 }
 const APP_VERSION = '2026-10-26';
-window.__BUILD__ = '01-12 · 15:10'; try{ document.addEventListener('DOMContentLoaded',()=>{ const e=document.getElementById('brBuild'); if(e) e.textContent='نسخة '+window.__BUILD__; }); }catch(e){} // بيتسجل مع كل جرد عشان نعرف لو جهاز شغال على نسخة قديمة
+window.__BUILD__ = '01-12 · 17:10'; try{ document.addEventListener('DOMContentLoaded',()=>{ const e=document.getElementById('brBuild'); if(e) e.textContent='نسخة '+window.__BUILD__; }); }catch(e){} // بيتسجل مع كل جرد عشان نعرف لو جهاز شغال على نسخة قديمة
 let currentAdminPassword = ""; // كلمة سر شاشة الإعدادات نفسها (وتستخدم كافتراضي لباقي الشاشات لو لسه ملهاش باسورد خاص)
 let sectionPasswords = {};
 let operationUsers = []; // [{ username, password, branches: [] }]
@@ -4149,8 +4149,16 @@ function rcvBlindInput(i) {
   const el = document.getElementById('receiveQty' + i), st = document.getElementById('receiveStatus' + i), row = document.getElementById('rcvRow' + i);
   if (!el || !st) return;
   const v = el.value.trim();
+  // لو الرقم طابق اللي المصنع بعته، بنوريه الرقم الفعلي (مثلًا الوزن بالظبط). مش بنقول حاجة لو مختلف.
+  // عشان محدش يجرّب أرقام لحد ما يطابق: بعد ما الخانة تتمسح مرتين، مابنكشفش تاني.
+  RCV.clr = RCV.clr || {}; RCV.had = RCV.had || {};
+  if (v === '' && RCV.had[i]) RCV.clr[i] = (RCV.clr[i] || 0) + 1; RCV.had[i] = v !== '';
+  const it0 = ((currentReceiveOrderData || {}).items || [])[i]; const s0 = it0 ? receiveSentQty(it0) : null;
+  const match = it0 && v !== '' && !isNaN(+v) && Math.abs(+v - s0) <= rcvTol(it0.unit, s0);
   if (RCV.recount.has(i)) { st.innerHTML = v === '' ? '<span style="color:#A32D2D;font-weight:700">↻ عُدّه تاني</span>' : '<span style="color:#1F5FA8">✓ العدّة التانية</span>'; }
-  else st.innerHTML = v === '' ? '' : (isNaN(+v) || +v < 0 ? '<span style="color:#A32D2D">رقم غلط</span>' : '<span style="color:#2E7D32">✓</span>');
+  else st.innerHTML = v === '' ? '' : (isNaN(+v) || +v < 0 ? '<span style="color:#A32D2D">رقم غلط</span>'
+    : (match && (RCV.clr[i] || 0) < 2) ? `<span style="color:#2E7D32;font-weight:700" title="الرقم مطابق — ده اللي المصنع بعته">✓ ${s0} ${rcvEsc(it0.unit || '')}</span>`
+    : '<span style="color:#6B6B6B">✓</span>');
   if (row) row.style.background = RCV.recount.has(i) && v === '' ? '#FDECEC' : '';
   rcvProgress();
 }
