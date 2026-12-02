@@ -550,6 +550,10 @@
           </div>
         </div>
 
+        <details id="prevOrdersBox" ontoggle="if(this.open) loadPrevFactoryOrders()" style="margin:4px 0 12px;background:#fff;border:1px solid #C9D9EF;border-radius:10px;padding:8px 12px">
+          <summary style="cursor:pointer;font-weight:700;color:#1E5AA8">📋 طلبياتك اللي فاتت — شوف كنت طالب إيه</summary>
+          <div id="prevOrdersWrap" style="margin-top:8px"><p class="muted">جاري التحميل…</p></div>
+        </details>
         <label>الأصناف</label>
         <div id="factoryOrderCategoryChipsWrap" class="chips-row"></div>
         <div id="factoryOrderSubCategoryChipsWrap" class="chips-row"></div>
@@ -1358,7 +1362,7 @@ async function secAuth(section, password, errEl) {
   return true;
 }
 const APP_VERSION = '2026-10-26';
-window.__BUILD__ = '01-12 · 17:15'; try{ document.addEventListener('DOMContentLoaded',()=>{ const e=document.getElementById('brBuild'); if(e) e.textContent='نسخة '+window.__BUILD__; }); }catch(e){} // بيتسجل مع كل جرد عشان نعرف لو جهاز شغال على نسخة قديمة
+window.__BUILD__ = '02-12 · 10:40'; try{ document.addEventListener('DOMContentLoaded',()=>{ const e=document.getElementById('brBuild'); if(e) e.textContent='نسخة '+window.__BUILD__; }); }catch(e){} // بيتسجل مع كل جرد عشان نعرف لو جهاز شغال على نسخة قديمة
 let currentAdminPassword = ""; // كلمة سر شاشة الإعدادات نفسها (وتستخدم كافتراضي لباقي الشاشات لو لسه ملهاش باسورد خاص)
 let sectionPasswords = {};
 let operationUsers = []; // [{ username, password, branches: [] }]
@@ -4642,6 +4646,40 @@ function removeFactoryOrderItemRow(name) {
   renderFactoryOrderItemPicker();
 }
 
+
+// ===== 📋 طلبياتك اللي فاتت: الفرع يشوف كان طالب إيه (الكمية اللي هو طلبها بس — مش اللي المصنع بعته، عشان الاستلام على العمى) =====
+let PREV_ORD = { list: null, pick: 0 };
+async function loadPrevFactoryOrders() {
+  const wrap = document.getElementById('prevOrdersWrap'); if (!wrap || !currentUser) return;
+  if (!PREV_ORD.list) {
+    const base = (document.getElementById('factoryOrderDate') || {}).value || todayStr(); const d0 = new Date(base + 'T00:00:00'); const days = [];
+    for (let i = 1; i <= 10; i++) { const d = new Date(d0); d.setDate(d.getDate() - i); days.push(formatLocalDate(d)); }
+    const slug = slugify(currentUser.branch);
+    const res = await Promise.all(days.map(d => gsGet(`inv_factory_order:${d}:${slug}`).then(r => ({ d, r })).catch(() => ({ d, r: null }))));
+    PREV_ORD.list = res.map(({ d, r }) => { try { const o = r && r.value ? JSON.parse(r.value) : null; return o && Array.isArray(o.items) && o.items.length ? { d, items: o.items } : null; } catch (e) { return null; } }).filter(Boolean).slice(0, 7);
+  }
+  const L = PREV_ORD.list; if (!L.length) { wrap.innerHTML = '<p class="muted">مفيش طلبيات في آخر 10 أيام.</p>'; return; }
+  const o = L[PREV_ORD.pick] || L[0];
+  const dn = d => new Date(d + 'T00:00:00').toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'numeric' });
+  const req = l => (l.orig != null ? +l.orig : +l.qty) || 0;
+  wrap.innerHTML = `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">${L.map((x, i) => `<button type="button" onclick="PREV_ORD.pick=${i};loadPrevFactoryOrders()" style="padding:6px 10px;border-radius:20px;border:1px solid ${i === PREV_ORD.pick ? '#1E5AA8' : '#ccc'};background:${i === PREV_ORD.pick ? '#1E5AA8' : '#fff'};color:${i === PREV_ORD.pick ? '#fff' : '#333'};font-family:inherit;font-size:13px">${dn(x.d)}</button>`).join('')}</div>
+    <div class="table-scroll"><table><thead><tr><th>الصنف</th><th>طلبت</th><th>الوحدة</th></tr></thead><tbody>
+    ${o.items.filter(l => req(l) > 0).map(l => `<tr><td>${l.name}</td><td class="num"><b>${Math.round(req(l) * 1000) / 1000}</b></td><td>${l.unit || ''}</td></tr>`).join('')}</tbody></table></div>
+    <button type="button" class="primary" style="margin-top:10px" onclick="copyPrevFactoryOrder()">➕ حط نفس الأصناف والكميات في طلبية النهارده</button>
+    <div class="muted" style="font-size:12px;margin-top:4px">بعدها عدّل اللي محتاج تغيّره قبل الإرسال.</div>`;
+}
+function copyPrevFactoryOrder() {
+  const o = (PREV_ORD.list || [])[PREV_ORD.pick]; if (!o) return; let n = 0; const skip = [];
+  o.items.forEach(l => { const q = (l.orig != null ? +l.orig : +l.qty) || 0; if (!(q > 0)) return;
+    const it = inventoryItems.find(x => x.name === l.name); if (!it) { skip.push(l.name); return; }
+    if (l.unit && it.unit && l.unit !== it.unit) { skip.push(`${l.name} (الوحدة اتغيرت لـ${it.unit})`); return; }
+    const i = currentFactoryOrderItems.findIndex(r => r.name === it.name);
+    if (i !== -1) currentFactoryOrderItems[i].qty = q; else currentFactoryOrderItems.push({ name: it.name, unit: it.unit, category: it.category || 'أخرى', qty: q }); n++; });
+  renderFactoryOrderItems(); try { renderFactoryOrderItemPicker(); } catch (e) {}
+  const t = document.getElementById('factoryOrderToast');
+  if (t) t.innerHTML = `<div class="toast ok">اتحط ${n} صنف في الطلبية — راجعهم وعدّل قبل الإرسال.${skip.length ? `<br><span style="font-size:12.5px">ما اتحطوش (اكتبهم بإيدك): ${skip.join('، ')}</span>` : ''}</div>`;
+  const b = document.getElementById('factoryOrderItemsTableWrap'); if (b) b.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
 function renderFactoryOrderItems() {
   const wrap = document.getElementById('factoryOrderItemsTableWrap');
   document.getElementById('factoryOrderItemCount').textContent = currentFactoryOrderItems.length;
