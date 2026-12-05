@@ -1362,7 +1362,7 @@ async function secAuth(section, password, errEl) {
   return true;
 }
 const APP_VERSION = '2026-10-26';
-window.__BUILD__ = '02-12 · 10:40'; try{ document.addEventListener('DOMContentLoaded',()=>{ const e=document.getElementById('brBuild'); if(e) e.textContent='نسخة '+window.__BUILD__; }); }catch(e){} // بيتسجل مع كل جرد عشان نعرف لو جهاز شغال على نسخة قديمة
+window.__BUILD__ = '05-12 · 16:40'; try{ document.addEventListener('DOMContentLoaded',()=>{ const e=document.getElementById('brBuild'); if(e) e.textContent='نسخة '+window.__BUILD__; }); }catch(e){} // بيتسجل مع كل جرد عشان نعرف لو جهاز شغال على نسخة قديمة
 let currentAdminPassword = ""; // كلمة سر شاشة الإعدادات نفسها (وتستخدم كافتراضي لباقي الشاشات لو لسه ملهاش باسورد خاص)
 let sectionPasswords = {};
 let operationUsers = []; // [{ username, password, branches: [] }]
@@ -2940,7 +2940,10 @@ async function importSystemExcel() {
       try { await gsSet(`inv_system:${openingDate}:${closingDate}`, JSON.stringify(lastSystemData)); } catch (e) {}
     }
 
-    hint.textContent = `تم استيراد بيانات ${Object.keys(lastSystemData).length} فرع بنجاح.`; hint.style.color = '#3B6D11';
+    const _vals = Object.values(lastSystemData);
+    const _noBuy = _vals.length && _vals.every(v => !v.raw && !v.packaging && !v.consumables);
+    hint.textContent = `تم استيراد بيانات ${_vals.length} فرع.` + (_noBuy ? ' ⚠️ الملف فيه مبيعات بس — مفيش أعمدة «اولية / تعبئة / استهلاكية» (مشتريات الفرع في الفترة). التكلفة كده = جرد أول − جرد آخر بس، والنسبة هتطلع غلط (قريبة من صفر). ضيف المشتريات في الملف واستورده تاني.' : '');
+    hint.style.color = _noBuy ? '#A32D2D' : '#3B6D11';
 
     if (lastInventoryCost.length === 0) { await loadInventoryCostTab(); }
     renderFinalCostTable();
@@ -3009,8 +3012,10 @@ function renderFinalCostTable() {
   const rows = computeFinalCostRows();
   let html = `<table style="min-width:750px;"><thead><tr>
     <th>الفرع</th><th>المبيعات</th><th>تكلفة أولية</th><th>تكلفة تعبئة</th><th>غاز</th><th>الإجمالي</th><th>% التكلفة من المبيعات</th></tr></thead><tbody>`;
+  const _sys = b => lastSystemData[b] || {};
   rows.forEach(r => {
-    html += `<tr><td>${r.branch}</td><td class="num">${Math.round(r.sales * 100) / 100}</td>
+    const s0 = _sys(r.branch); const noBuy = !s0.raw && !s0.packaging && !s0.consumables;
+    html += `<tr><td>${r.branch}${noBuy ? ' <span class="status-pill status-no" title="مفيش مشتريات (اولية/تعبئة) للفرع ده في الملف — التكلفة ناقصة">ناقص مشتريات</span>' : ''}</td><td class="num">${Math.round(r.sales * 100) / 100}</td>
       <td class="num">${Math.round(r.costRaw * 100) / 100}</td>
       <td class="num">${Math.round(r.costPackaging * 100) / 100}</td>
       <td class="num">${Math.round(r.costGas * 100) / 100}</td>
