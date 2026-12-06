@@ -1362,7 +1362,7 @@ async function secAuth(section, password, errEl) {
   return true;
 }
 const APP_VERSION = '2026-10-26';
-window.__BUILD__ = '06-12 · 14:15'; try{ document.addEventListener('DOMContentLoaded',()=>{ const e=document.getElementById('brBuild'); if(e) e.textContent='نسخة '+window.__BUILD__; }); }catch(e){} // بيتسجل مع كل جرد عشان نعرف لو جهاز شغال على نسخة قديمة
+window.__BUILD__ = '07-12 · 00:30'; try{ document.addEventListener('DOMContentLoaded',()=>{ const e=document.getElementById('brBuild'); if(e) e.textContent='نسخة '+window.__BUILD__; }); }catch(e){} // بيتسجل مع كل جرد عشان نعرف لو جهاز شغال على نسخة قديمة
 let currentAdminPassword = ""; // كلمة سر شاشة الإعدادات نفسها (وتستخدم كافتراضي لباقي الشاشات لو لسه ملهاش باسورد خاص)
 let sectionPasswords = {};
 let operationUsers = []; // [{ username, password, branches: [] }]
@@ -1876,10 +1876,17 @@ async function repairCategoryTree() {
     CATEGORIES_TREE = CATEGORIES_TREE.filter(m => m && m.name && m.group === undefined && !bn.has(m.name) && !/^FAE\b/i.test(m.name) && m.name !== 'test');
     if (!CATEGORIES_TREE.length) CATEGORIES_TREE = [{ name: 'أخرى', subs: [], bucket: 'أولية' }];
     let forced = CAT_CORRUPT || CATEGORIES_TREE.length !== before;
+    const corruptFix = forced;
+    // تنضيف: تصنيفات القايمة الافتراضية القديمة اللي مفيهاش ولا صنف (الكتالوج بقى بأسماء تانية) — كانت بتظهر فاضية في طلبية المصنع
+    { const DEF = new Set(['دجاج ولحم','صوصات','خضروات','بطاطا','جبن والبان','بهارات وتوابل','زيوت','مخللات','خبز','مقبلات وحبوب','مشروبات','تغليف','نظافة ومستلزمات','أدوات ومستلزمات']);
+      const used = new Set(cats); const nonDef = cats.filter(c => !DEF.has(c)).length;
+      if (nonDef >= 5) { const b2 = CATEGORIES_TREE.length;
+        CATEGORIES_TREE = CATEGORIES_TREE.filter(m => !(DEF.has(m.name) && !used.has(m.name) && !(m.subs || []).some(x => used.has(x))));
+        if (CATEGORIES_TREE.length !== b2) forced = true; } }
     let restored = false;
     if (_validTree(CAT_PREV_CACHE) && _catCover(CAT_PREV_CACHE, cats) > _catCover(CATEGORIES_TREE, cats)) { CATEGORIES_TREE = CAT_PREV_CACHE; forced = true; restored = true; }
     // الشجرة كانت بايظة ومفيش نسخة سليمة: الأولية/تعبئة كانت متخمّنة — نعيد التخمين بالقاعدة الأحسن
-    if (forced && !restored) CATEGORIES_TREE.forEach(m => { m.bucket = guessBucketFromName(m.name); });
+    if (corruptFix && !restored) CATEGORIES_TREE.forEach(m => { m.bucket = guessBucketFromName(m.name); });
     const cover = _catCover(CATEGORIES_TREE, cats);
     if (cover >= cats.length && !forced) { try { localStorage.setItem('inv_categories_good', JSON.stringify(CATEGORIES_TREE)); } catch (e) {} return; }
     let good = null; try { good = JSON.parse(localStorage.getItem('inv_categories_good') || 'null'); } catch (e) {}
