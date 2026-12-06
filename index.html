@@ -1362,7 +1362,7 @@ async function secAuth(section, password, errEl) {
   return true;
 }
 const APP_VERSION = '2026-10-26';
-window.__BUILD__ = '06-12 · 14:05'; try{ document.addEventListener('DOMContentLoaded',()=>{ const e=document.getElementById('brBuild'); if(e) e.textContent='نسخة '+window.__BUILD__; }); }catch(e){} // بيتسجل مع كل جرد عشان نعرف لو جهاز شغال على نسخة قديمة
+window.__BUILD__ = '06-12 · 14:15'; try{ document.addEventListener('DOMContentLoaded',()=>{ const e=document.getElementById('brBuild'); if(e) e.textContent='نسخة '+window.__BUILD__; }); }catch(e){} // بيتسجل مع كل جرد عشان نعرف لو جهاز شغال على نسخة قديمة
 let currentAdminPassword = ""; // كلمة سر شاشة الإعدادات نفسها (وتستخدم كافتراضي لباقي الشاشات لو لسه ملهاش باسورد خاص)
 let sectionPasswords = {};
 let operationUsers = []; // [{ username, password, branches: [] }]
@@ -1876,7 +1876,10 @@ async function repairCategoryTree() {
     CATEGORIES_TREE = CATEGORIES_TREE.filter(m => m && m.name && m.group === undefined && !bn.has(m.name) && !/^FAE\b/i.test(m.name) && m.name !== 'test');
     if (!CATEGORIES_TREE.length) CATEGORIES_TREE = [{ name: 'أخرى', subs: [], bucket: 'أولية' }];
     let forced = CAT_CORRUPT || CATEGORIES_TREE.length !== before;
-    if (_validTree(CAT_PREV_CACHE) && _catCover(CAT_PREV_CACHE, cats) > _catCover(CATEGORIES_TREE, cats)) { CATEGORIES_TREE = CAT_PREV_CACHE; forced = true; }
+    let restored = false;
+    if (_validTree(CAT_PREV_CACHE) && _catCover(CAT_PREV_CACHE, cats) > _catCover(CATEGORIES_TREE, cats)) { CATEGORIES_TREE = CAT_PREV_CACHE; forced = true; restored = true; }
+    // الشجرة كانت بايظة ومفيش نسخة سليمة: الأولية/تعبئة كانت متخمّنة — نعيد التخمين بالقاعدة الأحسن
+    if (forced && !restored) CATEGORIES_TREE.forEach(m => { m.bucket = guessBucketFromName(m.name); });
     const cover = _catCover(CATEGORIES_TREE, cats);
     if (cover >= cats.length && !forced) { try { localStorage.setItem('inv_categories_good', JSON.stringify(CATEGORIES_TREE)); } catch (e) {} return; }
     let good = null; try { good = JSON.parse(localStorage.getItem('inv_categories_good') || 'null'); } catch (e) {}
@@ -1899,7 +1902,7 @@ async function repairCategoryTree() {
 // يضمن إن كل تصنيف رئيسي له بند محاسبي محدد (أولية/تعبئة) - بيحاول يخمّن قيمة ابتدائية من الاسم، لكن الإدارة تقدر تغيّرها بنفسها من إدارة التصنيفات
 function guessBucketFromName(name) {
   const n = (name || '').toLowerCase();
-  if (n.includes('تعبئ') || n.includes('تغليف') || n.includes('نظاف') || n.includes('استهلاك')) return 'تعبئة';
+  if (/تعبئ|تعبيه|تغليف|نظاف|استهلاك|بوكس|علب|اكواب|أكواب|كوب|غطا|حقائب|حقيب|شنط|استيكر|ستيكر|اكياس|أكياس|كيس|مناديل|كاسات/.test(n)) return 'تعبئة';
   return 'أولية';
 }
 
