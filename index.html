@@ -1362,7 +1362,7 @@ async function secAuth(section, password, errEl) {
   return true;
 }
 const APP_VERSION = '2026-10-26';
-window.__BUILD__ = '07-12 · 00:55'; try{ document.addEventListener('DOMContentLoaded',()=>{ const e=document.getElementById('brBuild'); if(e) e.textContent='نسخة '+window.__BUILD__; }); }catch(e){} // بيتسجل مع كل جرد عشان نعرف لو جهاز شغال على نسخة قديمة
+window.__BUILD__ = '07-12 · 01:00'; try{ document.addEventListener('DOMContentLoaded',()=>{ const e=document.getElementById('brBuild'); if(e) e.textContent='نسخة '+window.__BUILD__; }); }catch(e){} // بيتسجل مع كل جرد عشان نعرف لو جهاز شغال على نسخة قديمة
 let currentAdminPassword = ""; // كلمة سر شاشة الإعدادات نفسها (وتستخدم كافتراضي لباقي الشاشات لو لسه ملهاش باسورد خاص)
 let sectionPasswords = {};
 let operationUsers = []; // [{ username, password, branches: [] }]
@@ -1890,6 +1890,8 @@ async function repairCategoryTree() {
         if (!g) { g = { name: SN, subs: [], bucket: 'أولية', noFactory: true }; const oth = CATEGORIES_TREE.findIndex(m => m.name === 'أخرى'); if (oth >= 0) CATEGORIES_TREE.splice(oth, 0, g); else CATEGORIES_TREE.push(g); }
         g.noFactory = true; loose.forEach(m => { if (!g.subs.includes(m.name)) g.subs.push(m.name); (m.subs || []).forEach(x => { if (!g.subs.includes(x)) g.subs.push(x); }); });
         CATEGORIES_TREE = CATEGORIES_TREE.filter(m => !SALE.includes(m.name)); forced = true; } }
+    // تصنيفات تعبئة واضحة كانت اتحفظت «أولية» بالتخمين القديم — نصلّحها
+    CATEGORIES_TREE.forEach(m => { if (m.bucket !== 'تعبئة' && /بوكس|علب|اكواب|أكواب|غطا|حقائب|حقيب|استيكر|ستيكر|تعبئه|تعبئة|نظاف|استهلاك/.test(m.name || '')) { m.bucket = 'تعبئة'; forced = true; } });
     let restored = false;
     if (_validTree(CAT_PREV_CACHE) && _catCover(CAT_PREV_CACHE, cats) > _catCover(CATEGORIES_TREE, cats)) { CATEGORIES_TREE = CAT_PREV_CACHE; forced = true; restored = true; }
     // الشجرة كانت بايظة ومفيش نسخة سليمة: الأولية/تعبئة كانت متخمّنة — نعيد التخمين بالقاعدة الأحسن
