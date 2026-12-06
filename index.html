@@ -1362,7 +1362,7 @@ async function secAuth(section, password, errEl) {
   return true;
 }
 const APP_VERSION = '2026-10-26';
-window.__BUILD__ = '07-12 · 00:30'; try{ document.addEventListener('DOMContentLoaded',()=>{ const e=document.getElementById('brBuild'); if(e) e.textContent='نسخة '+window.__BUILD__; }); }catch(e){} // بيتسجل مع كل جرد عشان نعرف لو جهاز شغال على نسخة قديمة
+window.__BUILD__ = '07-12 · 00:40'; try{ document.addEventListener('DOMContentLoaded',()=>{ const e=document.getElementById('brBuild'); if(e) e.textContent='نسخة '+window.__BUILD__; }); }catch(e){} // بيتسجل مع كل جرد عشان نعرف لو جهاز شغال على نسخة قديمة
 let currentAdminPassword = ""; // كلمة سر شاشة الإعدادات نفسها (وتستخدم كافتراضي لباقي الشاشات لو لسه ملهاش باسورد خاص)
 let sectionPasswords = {};
 let operationUsers = []; // [{ username, password, branches: [] }]
@@ -1883,6 +1883,13 @@ async function repairCategoryTree() {
       if (nonDef >= 5) { const b2 = CATEGORIES_TREE.length;
         CATEGORIES_TREE = CATEGORIES_TREE.filter(m => !(DEF.has(m.name) && !used.has(m.name) && !(m.subs || []).some(x => used.has(x))));
         if (CATEGORIES_TREE.length !== b2) forced = true; } }
+    // أصناف البيع (موجودة في الكتالوج عشان التالف بس): تتجمع تحت تاب واحد «أصناف البيع (للتالف)» وما تظهرش في طلبية المصنع
+    { const SALE = ['بيبي','جولد','وجبات','فرنساوي','غرقه','لبناني','برجر','عبودي']; const SN = 'أصناف البيع (للتالف)';
+      const loose = CATEGORIES_TREE.filter(m => SALE.includes(m.name));
+      if (loose.length) { let g = CATEGORIES_TREE.find(m => m.name === SN);
+        if (!g) { g = { name: SN, subs: [], bucket: 'أولية', noFactory: true }; const oth = CATEGORIES_TREE.findIndex(m => m.name === 'أخرى'); if (oth >= 0) CATEGORIES_TREE.splice(oth, 0, g); else CATEGORIES_TREE.push(g); }
+        g.noFactory = true; loose.forEach(m => { if (!g.subs.includes(m.name)) g.subs.push(m.name); (m.subs || []).forEach(x => { if (!g.subs.includes(x)) g.subs.push(x); }); });
+        CATEGORIES_TREE = CATEGORIES_TREE.filter(m => !SALE.includes(m.name)); forced = true; } }
     let restored = false;
     if (_validTree(CAT_PREV_CACHE) && _catCover(CAT_PREV_CACHE, cats) > _catCover(CATEGORIES_TREE, cats)) { CATEGORIES_TREE = CAT_PREV_CACHE; forced = true; restored = true; }
     // الشجرة كانت بايظة ومفيش نسخة سليمة: الأولية/تعبئة كانت متخمّنة — نعيد التخمين بالقاعدة الأحسن
@@ -4590,7 +4597,7 @@ function renderFactoryOrderCategoryChips() {
   allBtn.textContent = 'الكل';
   allBtn.onclick = () => setFactoryOrderCategory('الكل');
   wrap.appendChild(allBtn);
-  CATEGORIES_TREE.forEach(m => {
+  CATEGORIES_TREE.filter(m => !m.noFactory).forEach(m => {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'chip-btn' + (m.name === factoryOrderMainCategory ? ' active' : '');
@@ -4640,7 +4647,8 @@ function setFactoryOrderSubCategory(subName) {
 function renderFactoryOrderItemPicker() {
   const wrap = document.getElementById('factoryOrderItemPickerWrap');
   const search = (document.getElementById('factoryOrderSearchInput').value || '').trim().toLowerCase();
-  let filtered = inventoryItems.filter(it => categoryMatchesFilter(it.category, factoryOrderMainCategory, factoryOrderSubCategory));
+  const _noF = new Set(); CATEGORIES_TREE.filter(m => m.noFactory).forEach(m => { _noF.add(m.name); (m.subs || []).forEach(x => _noF.add(x)); });
+  let filtered = inventoryItems.filter(it => !_noF.has(it.category) && categoryMatchesFilter(it.category, factoryOrderMainCategory, factoryOrderSubCategory));
   if (search) filtered = filtered.filter(it => it.name.toLowerCase().includes(search) || (it.code || '').toLowerCase().includes(search));
 
   if (filtered.length === 0) { wrap.innerHTML = '<p class="empty">مفيش أصناف مطابقة.</p>'; return; }
