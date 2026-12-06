@@ -1362,7 +1362,7 @@ async function secAuth(section, password, errEl) {
   return true;
 }
 const APP_VERSION = '2026-10-26';
-window.__BUILD__ = '05-12 · 16:40'; try{ document.addEventListener('DOMContentLoaded',()=>{ const e=document.getElementById('brBuild'); if(e) e.textContent='نسخة '+window.__BUILD__; }); }catch(e){} // بيتسجل مع كل جرد عشان نعرف لو جهاز شغال على نسخة قديمة
+window.__BUILD__ = '06-12 · 13:20'; try{ document.addEventListener('DOMContentLoaded',()=>{ const e=document.getElementById('brBuild'); if(e) e.textContent='نسخة '+window.__BUILD__; }); }catch(e){} // بيتسجل مع كل جرد عشان نعرف لو جهاز شغال على نسخة قديمة
 let currentAdminPassword = ""; // كلمة سر شاشة الإعدادات نفسها (وتستخدم كافتراضي لباقي الشاشات لو لسه ملهاش باسورد خاص)
 let sectionPasswords = {};
 let operationUsers = []; // [{ username, password, branches: [] }]
@@ -1823,29 +1823,57 @@ let CATEGORIES_TREE = [
 ];
 
 async function loadCategories() {
-  let res = null;
-  try {
-    res = await gsGet('inv_categories:tree');
-  } catch (e) {
+  // gsGetStrict: بيفرّق بين «مش موجود» و«السيرفر ما ردّش» — قبل كده أي رد فاشل كان بيتعامل كأن مفيش شجرة،
+  // فكان بيكتب الشجرة الافتراضية فوق الشجرة الحقيقية وكل الأصناف تروح «أخرى»
+  let val;
+  try { val = await gsGetStrict('inv_categories:tree'); }
+  catch (e) {
     console.error('loadCategories failed, keeping current list without overwriting server:', e);
-    try { const c = JSON.parse(localStorage.getItem('inv_categories_cache') || 'null'); if (Array.isArray(c) && c.length) { CATEGORIES_TREE = c; ensureCategoryBuckets(); } } catch (e2) {}
-    return;
+    try { const c = JSON.parse(localStorage.getItem('inv_categories_cache') || 'null'); if (Array.isArray(c) && c.length) { CATEGORIES_TREE = c; ensureCategoryBuckets(true); } } catch (e2) {}
+    CATEGORIES_LOAD_OK = false; return;
   }
-  if (res && res.value) {
-    try { localStorage.setItem('inv_categories_cache', res.value); } catch (e) {}
-    CATEGORIES_TREE = JSON.parse(res.value);
+  CATEGORIES_LOAD_OK = true;
+  if (val) {
+    try { localStorage.setItem('inv_categories_cache', val); } catch (e) {}
+    CATEGORIES_TREE = JSON.parse(val);
     ensureCategoryBuckets();
     return;
   }
-  // ترحيل تلقائي من القائمة القديمة المسطحة لو موجودة
+  // مش موجودة فعلًا على السيرفر: ترحيل من القائمة القديمة المسطحة لو موجودة
   let oldRes = null;
   try { oldRes = await gsGet('inv_categories:list'); } catch (e) {}
   if (oldRes && oldRes.value) {
     const oldList = JSON.parse(oldRes.value);
     CATEGORIES_TREE = oldList.map(name => ({ name, subs: [] }));
   }
-  ensureCategoryBuckets();
+  ensureCategoryBuckets(true);
   try { await gsSet('inv_categories:tree', JSON.stringify(CATEGORIES_TREE)); } catch (e) {}
+}
+let CATEGORIES_LOAD_OK = false;
+// 🩹 إصلاح تلقائي: لو تصنيفات أصناف الكتالوج مش موجودة في الشجرة (اتمسحت/اتبدلت بالافتراضية) — نرجّع أحسن نسخة محفوظة
+// على الجهاز، ولو مفيش نضيف التصنيفات الناقصة للشجرة بتخمين أولية/تعبئة من الاسم. عشان التقارير ما تتحطش كلها «أخرى»
+function _treeNames(t) { const n = new Set(); (t || []).forEach(m => { n.add(m.name); (m.subs || []).forEach(x => n.add(x)); }); return n; }
+function _catCover(t, cats) { const n = _treeNames(t); return cats.filter(c => n.has(c)).length; }
+async function repairCategoryTree() {
+  try {
+    const cats = [...new Set((inventoryItems || []).map(i => i && i.category).filter(c => c && c !== 'أخرى'))]; if (!cats.length) return;
+    const cover = _catCover(CATEGORIES_TREE, cats);
+    if (cover >= cats.length) { try { localStorage.setItem('inv_categories_good', JSON.stringify(CATEGORIES_TREE)); } catch (e) {} return; }
+    let good = null; try { good = JSON.parse(localStorage.getItem('inv_categories_good') || 'null'); } catch (e) {}
+    let changed = false;
+    if (Array.isArray(good) && good.length && _catCover(good, cats) > cover) { CATEGORIES_TREE = good; changed = true; }
+    const known = _treeNames(CATEGORIES_TREE); const missing = cats.filter(c => !known.has(c));
+    if (missing.length) {
+      const oth = CATEGORIES_TREE.findIndex(m => m.name === 'أخرى');
+      missing.forEach(c => { const m = { name: c, subs: [], bucket: guessBucketFromName(c) }; if (oth >= 0) CATEGORIES_TREE.splice(oth, 0, m); else CATEGORIES_TREE.push(m); });
+      changed = true;
+    }
+    if (changed && CATEGORIES_LOAD_OK) {
+      await saveCategories(); try { localStorage.setItem('inv_categories_cache', JSON.stringify(CATEGORIES_TREE)); localStorage.setItem('inv_categories_good', JSON.stringify(CATEGORIES_TREE)); } catch (e) {}
+      try { logActivity('إصلاح التصنيفات', `اتضاف/اترجع ${missing.length} تصنيف للشجرة`); } catch (e) {}
+      console.warn('repairCategoryTree: added', missing);
+    }
+  } catch (e) { console.error('repairCategoryTree', e); }
 }
 
 // يضمن إن كل تصنيف رئيسي له بند محاسبي محدد (أولية/تعبئة) - بيحاول يخمّن قيمة ابتدائية من الاسم، لكن الإدارة تقدر تغيّرها بنفسها من إدارة التصنيفات
@@ -1855,7 +1883,7 @@ function guessBucketFromName(name) {
   return 'أولية';
 }
 
-function ensureCategoryBuckets() {
+function ensureCategoryBuckets(noSave) {
   let changed = false;
   CATEGORIES_TREE.forEach(m => {
     if (m.bucket !== 'أولية' && m.bucket !== 'تعبئة') {
@@ -1863,7 +1891,7 @@ function ensureCategoryBuckets() {
       changed = true;
     }
   });
-  if (changed) { try { saveCategories(); } catch (e) {} }
+  if (changed && !noSave) { try { saveCategories(); } catch (e) {} }
 }
 
 async function saveCategories() {
@@ -8590,6 +8618,7 @@ function exportBranchToExcel() {
 
 async function init() {
   await Promise.all([loadSettings(), loadOperationUsers(), loadCategories(), loadInventoryCatalog(), loadBranches(), loadUsers(), loadPrintSheetCats()]);
+  await repairCategoryTree();
   await loadTabConfig();
   renderBranchTabsBar();
   renderAdminTabsBar();
