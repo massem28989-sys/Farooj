@@ -1362,7 +1362,7 @@ async function secAuth(section, password, errEl) {
   return true;
 }
 const APP_VERSION = '2026-10-26';
-window.__BUILD__ = '07-12 · 00:40'; try{ document.addEventListener('DOMContentLoaded',()=>{ const e=document.getElementById('brBuild'); if(e) e.textContent='نسخة '+window.__BUILD__; }); }catch(e){} // بيتسجل مع كل جرد عشان نعرف لو جهاز شغال على نسخة قديمة
+window.__BUILD__ = '07-12 · 00:50'; try{ document.addEventListener('DOMContentLoaded',()=>{ const e=document.getElementById('brBuild'); if(e) e.textContent='نسخة '+window.__BUILD__; }); }catch(e){} // بيتسجل مع كل جرد عشان نعرف لو جهاز شغال على نسخة قديمة
 let currentAdminPassword = ""; // كلمة سر شاشة الإعدادات نفسها (وتستخدم كافتراضي لباقي الشاشات لو لسه ملهاش باسورد خاص)
 let sectionPasswords = {};
 let operationUsers = []; // [{ username, password, branches: [] }]
@@ -1884,7 +1884,7 @@ async function repairCategoryTree() {
         CATEGORIES_TREE = CATEGORIES_TREE.filter(m => !(DEF.has(m.name) && !used.has(m.name) && !(m.subs || []).some(x => used.has(x))));
         if (CATEGORIES_TREE.length !== b2) forced = true; } }
     // أصناف البيع (موجودة في الكتالوج عشان التالف بس): تتجمع تحت تاب واحد «أصناف البيع (للتالف)» وما تظهرش في طلبية المصنع
-    { const SALE = ['بيبي','جولد','وجبات','فرنساوي','غرقه','لبناني','برجر','عبودي']; const SN = 'أصناف البيع (للتالف)';
+    { const SALE = ['بيبي','جولد','وجبات','فرنساوي','غرقه','لبناني','برجر','عبودي','كعك','حريقه','بروتين']; const SN = 'أصناف البيع (للتالف)';
       const loose = CATEGORIES_TREE.filter(m => SALE.includes(m.name));
       if (loose.length) { let g = CATEGORIES_TREE.find(m => m.name === SN);
         if (!g) { g = { name: SN, subs: [], bucket: 'أولية', noFactory: true }; const oth = CATEGORIES_TREE.findIndex(m => m.name === 'أخرى'); if (oth >= 0) CATEGORIES_TREE.splice(oth, 0, g); else CATEGORIES_TREE.push(g); }
