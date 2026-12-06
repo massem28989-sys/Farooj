@@ -1362,7 +1362,7 @@ async function secAuth(section, password, errEl) {
   return true;
 }
 const APP_VERSION = '2026-10-26';
-window.__BUILD__ = '07-12 · 00:50'; try{ document.addEventListener('DOMContentLoaded',()=>{ const e=document.getElementById('brBuild'); if(e) e.textContent='نسخة '+window.__BUILD__; }); }catch(e){} // بيتسجل مع كل جرد عشان نعرف لو جهاز شغال على نسخة قديمة
+window.__BUILD__ = '07-12 · 00:55'; try{ document.addEventListener('DOMContentLoaded',()=>{ const e=document.getElementById('brBuild'); if(e) e.textContent='نسخة '+window.__BUILD__; }); }catch(e){} // بيتسجل مع كل جرد عشان نعرف لو جهاز شغال على نسخة قديمة
 let currentAdminPassword = ""; // كلمة سر شاشة الإعدادات نفسها (وتستخدم كافتراضي لباقي الشاشات لو لسه ملهاش باسورد خاص)
 let sectionPasswords = {};
 let operationUsers = []; // [{ username, password, branches: [] }]
@@ -4597,7 +4597,7 @@ function renderFactoryOrderCategoryChips() {
   allBtn.textContent = 'الكل';
   allBtn.onclick = () => setFactoryOrderCategory('الكل');
   wrap.appendChild(allBtn);
-  CATEGORIES_TREE.filter(m => !m.noFactory).forEach(m => {
+  CATEGORIES_TREE.filter(m => !m.noFactory && bucketOf(m.name) !== 'تعبئة').forEach(m => {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'chip-btn' + (m.name === factoryOrderMainCategory ? ' active' : '');
@@ -4647,7 +4647,7 @@ function setFactoryOrderSubCategory(subName) {
 function renderFactoryOrderItemPicker() {
   const wrap = document.getElementById('factoryOrderItemPickerWrap');
   const search = (document.getElementById('factoryOrderSearchInput').value || '').trim().toLowerCase();
-  const _noF = new Set(); CATEGORIES_TREE.filter(m => m.noFactory).forEach(m => { _noF.add(m.name); (m.subs || []).forEach(x => _noF.add(x)); });
+  const _noF = new Set(); CATEGORIES_TREE.filter(m => m.noFactory || bucketOf(m.name) === 'تعبئة').forEach(m => { _noF.add(m.name); (m.subs || []).forEach(x => _noF.add(x)); }); // طلبية المصنع: أصناف أولية بس
   let filtered = inventoryItems.filter(it => !_noF.has(it.category) && categoryMatchesFilter(it.category, factoryOrderMainCategory, factoryOrderSubCategory));
   if (search) filtered = filtered.filter(it => it.name.toLowerCase().includes(search) || (it.code || '').toLowerCase().includes(search));
 
